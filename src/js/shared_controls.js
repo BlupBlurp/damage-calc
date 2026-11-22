@@ -303,10 +303,17 @@ $("input:radio[name='setSource']").change(function () {
 	loadDefaultLists();
 	reapplyImportedSetsFilter();
 	var firstSet = getFirstValidSetOption();
-	// In-game teams mode starts with an empty left side so a team can be built from scratch
+	// In-game teams mode starts on the first loaded custom set when there is
+	// one; otherwise the left side stays empty so a team can be built from scratch.
 	var blankSet = isInGame ? getSetOptionById('(No Pokemon) (Blank Set)') : null;
 	var leftSelector = $('#p1 .set-selector');
-	if (blankSet && blankSet.id && leftSelector.length) {
+	var firstCustomSetId = isInGame ? getFirstCustomSetOptionId() : '';
+	if (firstCustomSetId && leftSelector.length) {
+		setSetSelectorAndSync(leftSelector, firstCustomSetId);
+		if (firstSet && firstSet.id) {
+			setSetSelectorAndSync($('#p2 .set-selector'), firstSet.id);
+		}
+	} else if (blankSet && blankSet.id && leftSelector.length) {
 		setSetSelectorAndSync(leftSelector, blankSet.id);
 		if (firstSet && firstSet.id) {
 			setSetSelectorAndSync($('#p2 .set-selector'), firstSet.id);
@@ -2171,6 +2178,35 @@ function getSetOptionById(setId) {
 	return null;
 }
 
+// First custom set in storage order that updateDex() has loaded into setdex,
+// as a "Species (setKey)" option id. Empty when no custom set is loaded yet.
+function getFirstCustomSetOptionId() {
+	if (!setdex || typeof window.readCustomSets !== 'function') return '';
+	var customsets = window.readCustomSets();
+	for (var species in customsets) {
+		var speciesSets = customsets[species] || {};
+		for (var setKey in speciesSets) {
+			var set = setdex[species] && setdex[species][setKey];
+			if (set && set.isCustomSet) return species + ' (' + setKey + ')';
+		}
+	}
+	return '';
+}
+
+// In-Game Teams mode normally starts on an empty left side; when custom sets
+// are loaded, start on the first one instead. Never overrides a real selection.
+function applyInGameDefaultLeftSet() {
+	if (!isInGameTeamsMode()) return false;
+	var leftInput = $('#p1 input.set-selector').first();
+	if (!leftInput.length) return false;
+	var currentVal = leftInput.val() || '';
+	if (currentVal && currentVal.indexOf('(Blank Set)') === -1) return false;
+	var firstCustomSetId = getFirstCustomSetOptionId();
+	if (!firstCustomSetId) return false;
+	setSetSelectorAndSync(leftInput, firstCustomSetId);
+	return true;
+}
+
 function buildSetOptionFromId(setId) {
 	if (!setId || setId.indexOf(' (') === -1) return null;
 	var pokemonName = setId.substring(0, setId.indexOf(' ('));
@@ -2514,6 +2550,7 @@ window.getTrainerTeamRoster = getTrainerTeamRoster;
 window.getActiveInGameTrainerId = getActiveInGameTrainerId;
 window.registerCustomInGameTeam = registerCustomInGameTeam;
 window.reapplyImportedSetsFilter = reapplyImportedSetsFilter;
+window.applyInGameDefaultLeftSet = applyInGameDefaultLeftSet;
 window.updateExportTeamButtonVisibility = updateExportTeamButtonVisibility;
 
 $(document).ready(function () {

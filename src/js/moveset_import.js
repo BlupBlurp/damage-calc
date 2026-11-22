@@ -276,6 +276,26 @@ function readCustomSets() {
 }
 window.readCustomSets = readCustomSets;
 
+// The "Only show imported sets" filter is a per-browser preference, so it is
+// persisted and restored instead of resetting on every page load.
+var IMPORTED_SETS_FILTER_KEY = 'importedSetsFilter';
+
+function readImportedSetsFilter() {
+	try {
+		return localStorage.getItem(IMPORTED_SETS_FILTER_KEY) === 'true';
+	} catch (e) {
+		return false;
+	}
+}
+
+function saveImportedSetsFilter(enabled) {
+	try {
+		localStorage.setItem(IMPORTED_SETS_FILTER_KEY, enabled ? 'true' : 'false');
+	} catch (e) {
+		console.error('Could not save the imported-sets filter:', e);
+	}
+}
+
 // Showdown pastes omit stats at their default, so imported sets without an EV
 // line must use 0 EVs rather than the random-battle 84-EV default.
 function zeroLegacyEvs() {
@@ -684,8 +704,15 @@ $(allPokemon("#clearSets")).click(function () {
 $(allPokemon("#importedSets")).click(function () {
 	var pokeID = $(this).parent().parent().prop("id");
 	var showCustomSets = $(this).prop("checked");
+	saveImportedSetsFilter(showCustomSets);
+	// Both sides share one filter preference; keep their checkboxes in sync.
+	$(allPokemon("#importedSets")).prop("checked", showCustomSets);
 	if (showCustomSets) {
-		loadCustomList(pokeID);
+		if (typeof window.reapplyImportedSetsFilter === 'function') {
+			window.reapplyImportedSetsFilter();
+		} else {
+			loadCustomList(pokeID);
+		}
 	} else {
 		loadDefaultLists();
 	}
@@ -700,6 +727,16 @@ $(document).ready(function () {
 		}
 		setImportNameFields(getNextCustomImportName());
 		$(allPokemon("#importedSetsOptions")).css("display", "inline");
+		if (readImportedSetsFilter()) {
+			$(allPokemon("#importedSets")).prop("checked", true);
+			if (typeof window.reapplyImportedSetsFilter === 'function') {
+				window.reapplyImportedSetsFilter();
+			}
+		}
+		// Custom sets are only in setdex now; in-game mode starts on the first one.
+		if (typeof window.applyInGameDefaultLeftSet === 'function' && window.applyInGameDefaultLeftSet()) {
+			if (typeof window.performCalculations === 'function') window.performCalculations();
+		}
 	} else {
 		loadDefaultLists();
 	}
