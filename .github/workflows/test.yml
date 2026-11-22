@@ -56,7 +56,7 @@ jobs:
     - name: Add CNAME for custom domain
       run: echo "calc.relumishowdown.dpdns.org" > dist/CNAME
     - name: Upload artifact for GitHub Pages
-      uses: actions/upload-pages-artifact@v3
+      uses: actions/upload-pages-artifact@v4
       with:
         # Upload entire repository
         path: 'dist'
