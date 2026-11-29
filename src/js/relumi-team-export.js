@@ -242,12 +242,29 @@
 		return blocks.join('\n\n');
 	}
 
+	// Display label for a trainer id ("393") or battle tower id ("bt-21").
+	// Generated set keys append a slot/team suffix ("156-2", "bt-21-s2"); fall
+	// back to the base key so every set of one trainer shares its label.
+	function getInGameTrainerLabel(trainerId) {
+		var labels = window.RELUMI_INGAME_TRAINER_LABELS;
+		var key = String(trainerId || '');
+		if (!labels || !key) return '';
+		while (key) {
+			if (labels[key]) return labels[key];
+			var dash = key.lastIndexOf('-');
+			if (dash === -1) break;
+			key = key.substring(0, dash);
+		}
+		return '';
+	}
+
 	function initRelumiTeamExportData() {
 		normalizeInGameTeamData();
 		rebuildCustomInGameTrainerTeamsFromStorage();
 	}
 
 	window.initRelumiTeamExportData = initRelumiTeamExportData;
+	window.getInGameTrainerLabel = getInGameTrainerLabel;
 	window.exportInGameTeamText = exportInGameTeamText;
 	window.getTrainerTeamRosterForExport = getTrainerTeamRoster;
 	window.getTeamMemberSetKey = resolveTeamMemberSetKey;

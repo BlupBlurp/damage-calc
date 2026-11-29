@@ -191,6 +191,28 @@ test('rebuilds custom teams from storage ordered by team slot', () => {
   assert.strictEqual(JSON.stringify(sandbox.RELUMI_CUSTOM_INGAME_TRAINER_TEAMS['Team A']), '["Pikachu","Bulbasaur"]');
 });
 
+test('resolves trainer labels for numeric and battle tower set keys', () => {
+  const sandbox = loadModule({
+    localStorage: {},
+    RELUMI_INGAME_TEAMS: {},
+    RELUMI_INGAME_TRAINER_TEAMS: {},
+    RELUMI_INGAME_TRAINER_LABELS: {
+      393: 'Team Galactic Grunt (Mt. Coronet - 5F)',
+      'bt-21': 'Picnicker Esther',
+    },
+  });
+
+  assert.strictEqual(sandbox.getInGameTrainerLabel('393'), 'Team Galactic Grunt (Mt. Coronet - 5F)');
+  // Duplicate species and later tower teams append a suffix to the set key.
+  assert.strictEqual(sandbox.getInGameTrainerLabel('393-2'), 'Team Galactic Grunt (Mt. Coronet - 5F)');
+  assert.strictEqual(sandbox.getInGameTrainerLabel('bt-21'), 'Picnicker Esther');
+  assert.strictEqual(sandbox.getInGameTrainerLabel('bt-21-2'), 'Picnicker Esther');
+  assert.strictEqual(sandbox.getInGameTrainerLabel('bt-21-s2'), 'Picnicker Esther');
+  // Custom teams and unknown ids stay unlabeled.
+  assert.strictEqual(sandbox.getInGameTrainerLabel('My Team'), '');
+  assert.strictEqual(sandbox.getInGameTrainerLabel(''), '');
+});
+
 test('ignores corrupt stored custom sets instead of throwing', () => {
   const sandbox = loadModule({
     localStorage: {customsets: '{not json'},

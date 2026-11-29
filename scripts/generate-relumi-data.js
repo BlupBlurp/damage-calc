@@ -17,12 +17,28 @@ const towerSingleStockPath = path.join(showdownRoot, 'game-files', 'TowerSingleS
 const towerDoubleStockPath = path.join(showdownRoot, 'game-files', 'TowerDoubleStockTable.asset');
 const towerMatchingPath = path.join(showdownRoot, 'game-files', 'TowerMatchingTable.asset');
 
-function requireShowdownFile(filePath, label) {
+// Trainer name/class text lives in the Relumi map checkout, which compiles the
+// same game text tables. It also has the trainer placements, so the labels can
+// match the map UI's "<class> <name> (<zone>)" display. Point RELUMI_MAP_ROOT
+// at the checkout when it is not a sibling of this repository's parent.
+const mapRoot = process.env.RELUMI_MAP_ROOT ?
+  path.resolve(process.env.RELUMI_MAP_ROOT) :
+  path.resolve(root, '..', '..', 'pkmnmap4-relumi');
+const mapTrainerNamesPath = path.join(
+  mapRoot, 'gamedata', 'source', 'text', 'english_dp_trainers_name.asset'
+);
+const mapTrainerTypeNamesPath = path.join(
+  mapRoot, 'gamedata', 'source', 'text', 'english_dp_trainers_type.asset'
+);
+const mapGameDataPath = path.join(mapRoot, 'gamedata', 'compiled', 'game-data.json');
+
+function requireDataFile(filePath, label) {
   if (!fs.existsSync(filePath)) {
     throw new Error(
       `Missing ${label}: ${filePath}\n` +
-      'Relumi data is generated from a pokemon-showdown checkout in the directory next to this one. ' +
-      'Clone and build it first.'
+      'Relumi data is generated from a pokemon-showdown checkout next to this repository and, ' +
+      'for trainer names, from the Relumi map checkout (../pkmnmap4-relumi by default; set ' +
+      'RELUMI_MAP_ROOT to override). Clone and build them first.'
     );
   }
   return filePath;
@@ -38,8 +54,11 @@ for (const [filePath, label] of [
   [towerSingleStockPath, 'TowerSingleStockTable.asset'],
   [towerDoubleStockPath, 'TowerDoubleStockTable.asset'],
   [towerMatchingPath, 'TowerMatchingTable.asset'],
+  [mapTrainerNamesPath, 'Relumi map trainer names (english_dp_trainers_name.asset)'],
+  [mapTrainerTypeNamesPath, 'Relumi map trainer classes (english_dp_trainers_type.asset)'],
+  [mapGameDataPath, 'Relumi map compiled game data (game-data.json)'],
 ]) {
-  requireShowdownFile(filePath, label);
+  requireDataFile(filePath, label);
 }
 
 const showdownDexPath = path.join(showdownRoot, 'dist', 'sim', 'dex');
@@ -114,6 +133,66 @@ function readYamlAsset(filePath) {
 
 function uniq(arr) {
   return [...new Set(arr.filter(Boolean))];
+}
+
+function tidyText(value) {
+  return String(value || '').replace(/\u3000/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// Unity msbt label table (trainer names and classes).
+function readTextLabels(filePath) {
+  const data = readYamlAsset(filePath);
+  const labels = new Map();
+  for (const entry of data.labelDataArray || []) {
+    if (!entry || !entry.labelName) continue;
+    const parts = (entry.wordDataArray || []).map(word => String((word && word.str) || ''));
+    labels.set(entry.labelName, tidyText(parts.join('')));
+  }
+  return labels;
+}
+
+// Trainer id -> zone label, from the map's compiled trainer groups. Trainers
+// that are not placed on the map (gym leaders, script battles) have no zone.
+function loadTrainerZones() {
+  const zones = new Map();
+  const gameData = JSON.parse(fs.readFileSync(mapGameDataPath, 'utf8'));
+  for (const group of gameData.trainerGroups || []) {
+    const zone = group && group.route;
+    if (!zone) continue;
+    for (const team of group.teams || []) {
+      const trainerId = Number(team && team.id);
+      if (trainerId && !zones.has(String(trainerId))) zones.set(String(trainerId), zone);
+    }
+  }
+  return zones;
+}
+
+// Builds labels the way the map UI does: "<class> <person> (<zone>)". The
+// class comes from the trainer's TrainerType row and the person from its
+// NameLabel; partner trainers share the map's "Dawn / Lucas" placeholder.
+function buildTrainerLabelResolver(trainerTable) {
+  const trainerNames = readTextLabels(mapTrainerNamesPath);
+  const trainerTypeNames = readTextLabels(mapTrainerTypeNamesPath);
+  const trainerTypes = trainerTable.TrainerType || [];
+  const zones = loadTrainerZones();
+
+  // Regular TrainerData rows carry TypeID; battle tower rows carry TrainerType.
+  return function trainerLabel(trainerRow, trainerId) {
+    if (!trainerRow) return '';
+    const typeId = Number(
+      trainerRow.TypeID !== undefined ? trainerRow.TypeID : trainerRow.TrainerType
+    ) || 0;
+    const typeRow = trainerTypes[typeId] || {};
+    const cls = trainerTypeNames.get(typeRow.LabelTrType || '') || '';
+    let person = trainerNames.get(trainerRow.NameLabel || '') || '';
+    if (person === '-') person = '';
+    if (typeId === 100 || typeId === 101) person = 'Dawn / Lucas';
+
+    const label = (cls + ' ' + person).trim();
+    if (!label) return '';
+    const zone = trainerId ? zones.get(String(trainerId)) : '';
+    return zone ? `${label} (${zone})` : label;
+  };
 }
 
 function roleKey(role, index) {
@@ -313,7 +392,7 @@ function buildTrainerPokeSet(row, prefix, trainerId, itemNameByNo, abilityNames,
 // range each rank and round draws from, so only those rows are reachable.
 // Team keys are `bt-<trainerIndex>`; a trainer with more than one team gets
 // `bt-<trainerIndex>-<teamNumber>` for the later ones so ids stay unique.
-function buildBattleTowerTeams(itemNameByNo, abilityNames, moveNames) {
+function buildBattleTowerTeams(itemNameByNo, abilityNames, moveNames, trainerLabelFor) {
   const trainerTable = readYamlAsset(towerTrainerTablePath);
   const trainerRows = trainerTable.TrainerData || [];
   const pokeRows = new Map();
@@ -357,6 +436,7 @@ function buildBattleTowerTeams(itemNameByNo, abilityNames, moveNames) {
 
   const setsBySpecies = {};
   const trainerTeams = {};
+  const trainerLabels = {};
   const teamCounts = {};
   const pokeMembers = new Map();
 
@@ -414,7 +494,13 @@ function buildBattleTowerTeams(itemNameByNo, abilityNames, moveNames) {
     }
   }
 
-  return {setsBySpecies, trainerTeams};
+  // One label per tower trainer, shared by all of that trainer's teams.
+  for (const trainerIndex of Object.keys(teamCounts)) {
+    const trainerLabel = trainerLabelFor(trainerRows[trainerIndex], '');
+    if (trainerLabel) trainerLabels[`bt-${trainerIndex}`] = trainerLabel;
+  }
+
+  return {setsBySpecies, trainerTeams, trainerLabels};
 }
 
 function buildInGameTeams() {
@@ -428,8 +514,11 @@ function buildInGameTeams() {
     if (!itemNameByNo.has(item.num)) itemNameByNo.set(item.num, item.name);
   }
 
+  const trainerLabelFor = buildTrainerLabelResolver(trainerTable);
+  const trainerData = trainerTable.TrainerData || [];
   const setsBySpecies = {};
   const trainerTeams = {};
+  const trainerLabels = {};
 
   for (const row of trainerTable.TrainerPoke || []) {
     const trainerIdNumber = Number(row.ID || 0);
@@ -450,6 +539,10 @@ function buildInGameTeams() {
     if (!members.length) continue;
     const teamNames = members.map(member => member.speciesName);
     trainerTeams[trainerId] = teamNames;
+    // TrainerPoke holds the team; TrainerData (indexed by trainer id) holds the
+    // trainer's name label and class.
+    const trainerLabel = trainerLabelFor(trainerData[trainerIdNumber], trainerId);
+    if (trainerLabel) trainerLabels[trainerId] = trainerLabel;
 
     for (const member of members) {
       if (!setsBySpecies[member.speciesName]) setsBySpecies[member.speciesName] = {};
@@ -464,14 +557,17 @@ function buildInGameTeams() {
     }
   }
 
-  const towerTeams = buildBattleTowerTeams(itemNameByNo, abilityNames, moveNames);
+  const towerTeams = buildBattleTowerTeams(
+    itemNameByNo, abilityNames, moveNames, trainerLabelFor
+  );
   for (const speciesName in towerTeams.setsBySpecies) {
     if (!setsBySpecies[speciesName]) setsBySpecies[speciesName] = {};
     Object.assign(setsBySpecies[speciesName], towerTeams.setsBySpecies[speciesName]);
   }
   Object.assign(trainerTeams, towerTeams.trainerTeams);
+  Object.assign(trainerLabels, towerTeams.trainerLabels);
 
-  return {setsBySpecies, trainerTeams};
+  return {setsBySpecies, trainerTeams, trainerLabels};
 }
 
 function convertRelumiSets(rawSets) {
@@ -661,6 +757,11 @@ function main() {
     ['RELUMI_INGAME_TEAMS', inGameTeams.setsBySpecies],
     ['RELUMI_INGAME_TRAINER_TEAMS', inGameTeams.trainerTeams],
   ]);
+  writeJS(
+    path.join(dataDir, 'relumi-trainer-labels.js'),
+    'RELUMI_INGAME_TRAINER_LABELS',
+    inGameTeams.trainerLabels
+  );
   writeJS(path.join(dataDir, 'relumi-dex-overrides.js'), 'RELUMI_DEX_OVERRIDES', {
     species,
     moves,
@@ -669,8 +770,8 @@ function main() {
   });
 
   console.log(
-    'Generated Relumi random sets, in-game and battle tower trainer teams, and dex override data ' +
-    'for damage-calc.'
+    'Generated Relumi random sets, in-game and battle tower trainer teams, trainer labels, ' +
+    'and dex override data for damage-calc.'
   );
 }
 

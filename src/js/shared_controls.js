@@ -2058,6 +2058,11 @@ function isCAP(pokeName) {
 	return CAP_SPECIES.indexOf(id) !== -1;
 }
 
+function getInGameTrainerLabelForSet(setKey) {
+	if (typeof window.getInGameTrainerLabel !== 'function') return '';
+	return window.getInGameTrainerLabel(setKey) || '';
+}
+
 function getSetOptions(sets) {
 	var setsHolder = sets;
 	if (setsHolder === undefined) {
@@ -2097,12 +2102,15 @@ function getSetOptions(sets) {
 						var trainerSetName = trainerSetNames[t];
 						var trainerSet = randdex[pokeName] && randdex[pokeName][trainerSetName];
 						if (!trainerSet) continue;
+						var trainerLabel = getInGameTrainerLabelForSet(trainerSetName);
+						var trainerSetId = pokeName + " (" + trainerSetName + ")";
 						setOptions.push({
 							pokemon: pokeName,
 							set: trainerSetName,
-							text: pokeName + " (" + trainerSetName + ")",
-							id: pokeName + " (" + trainerSetName + ")",
-							searchText: pokeName + ' ' + trainerSetName
+							text: trainerLabel ? trainerSetId + " - " + trainerLabel : trainerSetId,
+							id: trainerSetId,
+							trainerLabel: trainerLabel,
+							searchText: pokeName + ' ' + trainerSetName + (trainerLabel ? ' ' + trainerLabel : '')
 						});
 					}
 				} else if (RELUMI_MODE) {
@@ -2454,6 +2462,7 @@ function loadDefaultLists() {
 				if (!object.set) return "<b>" + escapeHtml(object.pokemon) + "</b>";
 				var suffix = object.set === 'Randoms Set' ? 'Randoms' : object.set;
 				return "&nbsp;&nbsp;&nbsp;" + escapeHtml(object.pokemon) + " (" + escapeHtml(suffix) + ")" +
+					(object.trainerLabel ? " - " + escapeHtml(object.trainerLabel) : "") +
 					(object.isCustom ? " [Custom]" : "");
 			} else {
 				return object.set ? ("&nbsp;&nbsp;&nbsp;" + escapeHtml(object.set)) : ("<b>" + escapeHtml(object.text) + "</b>");
