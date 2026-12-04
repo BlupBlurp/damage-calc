@@ -1,5 +1,5 @@
 import type * as I from './interface';
-import {toID} from '../util';
+import {createGenerationMap, toID} from '../util';
 
 const RBY: string[] = [];
 
@@ -575,11 +575,11 @@ export class Abilities implements I.Abilities {
   }
 
   get(id: I.ID) {
-    return ABILITIES_BY_ID[this.gen][id];
+    return getAbilitiesMap(this.gen)[id];
   }
 
   *[Symbol.iterator]() {
-    for (const id in ABILITIES_BY_ID[this.gen]) {
+    for (const id in getAbilitiesMap(this.gen)) {
       yield this.get(id as I.ID)!;
     }
   }
@@ -597,13 +597,15 @@ class Ability implements I.Ability {
   }
 }
 
-const ABILITIES_BY_ID: Array<{[id: string]: Ability}> = [];
-
-for (const abilities of ABILITIES) {
+const abilitiesMap = createGenerationMap(ABILITIES, (gen, abilities) => {
   const map: {[id: string]: Ability} = {};
   for (const ability of abilities) {
     const a = new Ability(ability);
     map[a.id] = a;
   }
-  ABILITIES_BY_ID.push(map);
+  return map;
+});
+
+function getAbilitiesMap(gen: I.GenerationNum) {
+  return abilitiesMap(gen);
 }

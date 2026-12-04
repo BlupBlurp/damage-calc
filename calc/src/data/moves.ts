@@ -1,5 +1,5 @@
 import type * as I from '../data/interface';
-import {type DeepPartial, toID, assignWithout, extend} from '../util';
+import {type DeepPartial, createGenerationMap, toID, assignWithout, extend} from '../util';
 
 export interface MoveData {
   readonly name?: string;
@@ -5505,11 +5505,11 @@ export class Moves implements I.Moves {
   }
 
   get(id: I.ID) {
-    return MOVES_BY_ID[this.gen][id];
+    return getMovesMap(this.gen)[id];
   }
 
   *[Symbol.iterator]() {
-    for (const id in MOVES_BY_ID[this.gen]) {
+    for (const id in getMovesMap(this.gen)) {
       yield this.get(id as I.ID)!;
     }
   }
@@ -5593,16 +5593,20 @@ class Move implements I.Move {
   }
 }
 
-const MOVES_BY_ID: Array<{[id: string]: Move}> = [];
+// In the classic browser build `calc/move.js` later overwrites the global `Move`; keep the
+// data-layer constructor so a runtime data swap can still build the lookup table.
+const DataMove = Move;
 
-let gen = 0;
-for (const moves of MOVES) {
+const movesMap = createGenerationMap(MOVES, (gen, moves) => {
   const map: {[id: string]: Move} = {};
   for (const move in moves) {
     const data = moves[move];
-    const m = new Move(move, data, gen);
+    const m = new DataMove(move, data, gen);
     map[m.id] = m;
   }
-  MOVES_BY_ID.push(map);
-  gen++;
+  return map;
+});
+
+function getMovesMap(gen: I.GenerationNum) {
+  return movesMap(gen);
 }

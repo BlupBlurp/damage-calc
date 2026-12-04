@@ -472,6 +472,12 @@ $(".percent-hp").keyup(function () {
 	calcCurrentHP($(this).parent(), max, percent);
 });
 
+// Ability and HP edits are the only inputs that can change the Relumi forme
+// without recalculating HP; refresh after their direct handlers have run.
+$(document).on("keyup change", ".ability, .current-hp, .percent-hp", function () {
+	applyRelumiForme($(this).closest(".poke-info"));
+});
+
 $(".ability").bind("keyup change", function () {
 	var ability = $(this).closest(".poke-info").find(".ability").val();
 
@@ -527,7 +533,6 @@ $(".ability").bind("keyup change", function () {
 		$(this).closest(".poke-info").find(".alliesFainted").val('0');
 		$(this).closest(".poke-info").find(".alliesFainted").hide();
 	}
-
 });
 
 function autosetQP(pokemon) {
@@ -966,25 +971,13 @@ $(".set-selector").change(function () {
 			}
 			pokeObj.find(".gmaxToggle").prop("checked", pokemon.canGigantamax && set.isGmax || false);
 			pokeObj.find(".level").val(set.level === undefined ? 100 : set.level);
-			var defaultEvs = gen < 3 ? 252 : ($("#randoms").prop("checked") ? 84 : 0);
+			var defaultEvs = getRelumiDefaultEvs($("#randoms").prop("checked"));
 			for (i = 0; i < LEGACY_STATS[gen].length; i++) {
 				var legacyStat = LEGACY_STATS[gen][i];
 				var stat = $("#randoms").prop("checked") ? legacyStatToStat(legacyStat) : legacyStat;
-				var evValue = undefined;
-				var ivValue = undefined;
-				var dvValue = undefined;
-				if (set.evs) {
-					evValue = set.evs[stat];
-					if (evValue === undefined) evValue = set.evs[legacyStat];
-				}
-				if (set.ivs) {
-					ivValue = set.ivs[stat];
-					if (ivValue === undefined) ivValue = set.ivs[legacyStat];
-				}
-				if (set.dvs) {
-					dvValue = set.dvs[stat];
-					if (dvValue === undefined) dvValue = set.dvs[legacyStat];
-				}
+				var evValue = getSetStat(set, "evs", stat, legacyStat);
+				var ivValue = getSetStat(set, "ivs", stat, legacyStat);
+				var dvValue = getSetStat(set, "dvs", stat, legacyStat);
 				pokeObj.find("." + LEGACY_STATS[gen][i] + " .evs").val(
 					evValue !== undefined ? evValue : defaultEvs);
 				if ($("#champions").prop("checked") && !set.sps) {
@@ -1003,13 +996,9 @@ $(".set-selector").change(function () {
 			}
 			setSelectValueIfValid(pokeObj.find(".nature"), set.nature, "Hardy");
 			var abilityFallback = (typeof pokemon.abilities !== "undefined") ? pokemon.abilities[0] : "";
-			if ($("#randoms").prop("checked") && activeRandset) {
-				setSelectValueIfValid(abilityObj, activeRandset.abilities && activeRandset.abilities[0], abilityFallback);
-				setSelectValueIfValid(itemObj, activeRandset.items && activeRandset.items[0], "");
-			} else {
-				setSelectValueIfValid(abilityObj, set.ability, abilityFallback);
-				setSelectValueIfValid(itemObj, set.item, "");
-			}
+			var useRandomPools = $("#randoms").prop("checked") && activeRandset;
+			setSelectValueIfValid(abilityObj, useRandomPools ? getSetAbility(activeRandset, true) : set.ability, abilityFallback);
+			setSelectValueIfValid(itemObj, useRandomPools ? getSetItem(activeRandset, true) : set.item, "");
 			var setMoves = set.moves;
 			if (activeRandset) {
 				if (inGameSource && Array.isArray(activeRandset.moves)) {
@@ -1019,13 +1008,7 @@ $(".set-selector").change(function () {
 				} else if ((gen === 8 && setName === 'BDSP Randoms') || gen === 1) {
 					setMoves = activeRandset.moves;
 				} else {
-					setMoves = [];
-					for (var role in activeRandset.roles) {
-						for (var q = 0; q < activeRandset.roles[role].moves.length; q++) {
-							var moveName = activeRandset.roles[role].moves[q];
-							if (setMoves.indexOf(moveName) === -1) setMoves.push(moveName);
-						}
-					}
+					setMoves = addSetRoleMoveNames(activeRandset, []);
 				}
 				if ((!setMoves || !setMoves.length) && RELUMI_MODE && typeof window.RELUMI_RANDOM_BATTLE !== 'undefined' && window.RELUMI_RANDOM_BATTLE[pokemonName]) {
 					var fallback = window.RELUMI_RANDOM_BATTLE[pokemonName];
@@ -1317,9 +1300,17 @@ $(".teraToggle").change(function () {
 });
 
 $(".forme").change(function () {
-	var altForme = pokedex[$(this).val()],
+	// Resolve the ability-driven forme before reading stats so this handler and
+	// any nested calcHP() agree on the forme.
+	if (RELUMI_MODE) {
+		setFormeIfAvailable($(this), getRelumiEffectiveForme($(this).closest(".poke-info")));
+	}
+	var formeAtStart = $(this).val();
+	var altForme = pokedex[formeAtStart],
+		pokeInfo = $(this).closest(".poke-info"),
 		container = $(this).closest(".info-group").siblings(),
-		fullSetName = container.find(".select2-chosen").first().text(),
+		fullSetName = pokeInfo.find("input.set-selector").val() ||
+			container.find(".select2-chosen").first().text(),
 		pokemonName = fullSetName.substring(0, fullSetName.indexOf(" (")),
 		setName = fullSetName.substring(fullSetName.indexOf("(") + 1, fullSetName.lastIndexOf(")"));
 
@@ -1328,6 +1319,9 @@ $(".forme").change(function () {
 	genderSelector(gen, altForme.gender, container.parent(), container.parent().find(".gender").val());
 	$(this).parent().siblings().find(".analysis").attr("href", smogonAnalysis($(this).val()));
 	for (var i = 0; i < LEGACY_STATS[9].length; i++) {
+		// A keyup can re-enter this handler (via calcHP); stop a stale loop so it
+		// cannot overwrite the newer forme's base stats.
+		if ($(this).val() !== formeAtStart) return;
 		var baseStat = container.find("." + LEGACY_STATS[9][i]).find(".base");
 		baseStat.val(altForme.bs[LEGACY_STATS[9][i]]);
 		baseStat.keyup();
@@ -1347,7 +1341,12 @@ $(".forme").change(function () {
 	}
 	var greninjaSet = $(this).val().indexOf("Greninja") !== -1;
 	var isAltForme = $(this).val() !== pokemonName;
-	if (isAltForme && abilities.indexOf(altForme.abilities[0]) !== -1 && !greninjaSet) {
+	var keepRelumiAbility = RELUMI_MODE &&
+		(startsWith(pokemonName, "Darmanitan") || startsWith(pokemonName, "Minior"));
+	if (keepRelumiAbility) {
+		// Zen Mode, Shields Down, and any other chosen ability are independent
+		// of these formes; keep the user's/set's ability.
+	} else if (isAltForme && abilities.indexOf(altForme.abilities[0]) !== -1 && !greninjaSet) {
 		container.find(".ability").val(altForme.abilities[0]);
 	} else if (!isAltForme && abilities.indexOf(altForme.abilities[0]) !== -1 && !greninjaSet) {
 		if (chosenSet && (chosenSet.ability || chosenSet.abilities[0])) {
@@ -1427,6 +1426,164 @@ function correctHiddenPower(pokemon) {
 	return pokemon;
 }
 
+function getSelectedSpeciesName(pokeObj) {
+	var fullSetName = pokeObj.find("input.set-selector").val() || "";
+	var index = fullSetName.indexOf(" (");
+	return index === -1 ? fullSetName : fullSetName.substring(0, index);
+}
+
+// Relumi's Zen Mode and Shields Down decide the battle forme. This resolver is
+// shared by the UI (which knows HP) and the one-vs-all string path (full HP).
+function getRelumiFormeName(name, ability, currentHP, maxHP) {
+	if (!RELUMI_MODE || !pokedex) return null;
+	var baseForme = startsWith(name, "Darmanitan-Galar") ? "Darmanitan-Galar" :
+		startsWith(name, "Darmanitan") ? "Darmanitan" : name;
+	if (startsWith(name, "Darmanitan")) {
+		if (ability === "Zen Mode") {
+			return startsWith(name, "Darmanitan-Galar") ? "Darmanitan-Galar-Zen" : "Darmanitan-Zen";
+		}
+		// A custom set explicitly using a Zen forme keeps it; generated base sets
+		// resolve to the base forme when Zen Mode is not selected.
+		if (name !== "Darmanitan-Zen" && name !== "Darmanitan-Galar-Zen") return baseForme;
+		return null;
+	}
+	if (startsWith(name, "Minior")) {
+		if (ability === "Shields Down") {
+			// A fainted Minior cannot change forme (the server's residual guard).
+			if (currentHP <= 0) return null;
+			// Shields Down compares exact HP with half of max HP, not the rounded
+			// percentage shown in the UI (122/243 is above half and stays Meteor).
+			if (currentHP <= maxHP / 2) return name;
+			var coloredMeteor = name + " Core Meteor";
+			return pokedex[coloredMeteor] ? coloredMeteor : "Minior-Meteor";
+		}
+		return baseForme;
+	}
+	return null;
+}
+
+function getRelumiEffectiveForme(pokeObj) {
+	if (!RELUMI_MODE || !pokedex) return null;
+	var coreName = getSelectedSpeciesName(pokeObj);
+	var ability = pokeObj.find(".ability").val();
+	var currentHP = Number(pokeObj.find(".current-hp").val());
+	var maxHP = Number(pokeObj.find(".max-hp").text());
+	if (!(maxHP > 0) || isNaN(currentHP)) {
+		currentHP = Number(pokeObj.find(".percent-hp").val());
+		maxHP = 100;
+	}
+	if (isNaN(currentHP)) currentHP = 100;
+	return getRelumiFormeName(coreName, ability, currentHP, maxHP);
+}
+
+function setFormeIfAvailable(formeObj, formeName) {
+	if (!formeName || !formeObj.length || formeObj.val() === formeName) return false;
+	if (!formeObj.find("option[value='" + formeName + "']").length) return false;
+	formeObj.val(formeName);
+	return true;
+}
+
+function applyRelumiForme(pokeObj) {
+	var formeObj = pokeObj.find(".forme");
+	if (setFormeIfAvailable(formeObj, getRelumiEffectiveForme(pokeObj))) {
+		formeObj.change();
+	}
+}
+
+// Random pools use the first list entry; regular sets prefer the singular field.
+function getSetAbility(set, useAbilityList) {
+	if (useAbilityList && set.abilities && set.abilities[0]) return set.abilities[0];
+	return set.ability || (set.abilities && set.abilities[0]);
+}
+
+function getSetItem(set, useItemList) {
+	if (useItemList && set.items && set.items[0]) return set.items[0];
+	return set.item || (set.items && set.items[0]);
+}
+
+function getSetStat(set, statKey, stat, legacyStat, fallback) {
+	var stats = set[statKey];
+	if (!stats) return fallback;
+	if (typeof stats[stat] !== "undefined") return stats[stat];
+	if (typeof stats[legacyStat] !== "undefined") return stats[legacyStat];
+	return fallback;
+}
+
+function getRelumiDefaultEvs(isRandoms) {
+	return gen < 3 ? 252 : (isRandoms && !isInGameTeamsMode() ? 84 : 0);
+}
+
+function addSetRoleMoveNames(set, moveNames) {
+	if (!set.roles) return moveNames;
+	for (var role in set.roles) {
+		for (var q = 0; q < set.roles[role].moves.length; q++) {
+			var moveName = set.roles[role].moves[q];
+			if (moveNames.indexOf(moveName) === -1) moveNames.push(moveName);
+		}
+	}
+	return moveNames;
+}
+
+function getSetMoveNames(set, isRandoms) {
+	var moveNames = set.moves || [];
+	if (isRandoms && gen !== 8 && gen !== 1 && set.roles) {
+		moveNames = addSetRoleMoveNames(set, []);
+	}
+	return moveNames;
+}
+
+// Build the one-vs-all string-path Pokemon from a set. Random sets are assumed
+// to be at full HP, so Relumi's forme is resolved with 100/100 HP.
+function createPokemonFromSet(name, set, isRandoms, isChampions) {
+	var ability = getSetAbility(set);
+	var item = getSetItem(set);
+	var pokemonName = getRelumiFormeName(name, ability, 100, 100) || name;
+	var ivs = {};
+	var evs = {};
+	var defaultEvs = getRelumiDefaultEvs(isRandoms);
+	for (var i = 0; i < LEGACY_STATS[gen].length; i++) {
+		var legacyStat = LEGACY_STATS[gen][i];
+		var stat = legacyStatToStat(legacyStat);
+		ivs[stat] = gen >= 3 ? getSetStat(set, "ivs", stat, legacyStat, 31) : 31;
+		if (isChampions) {
+			var sps = set.sps ? (set.sps[legacyStat] || 0) :
+				(set.evs && typeof set.evs[legacyStat] !== "undefined" ? set.evs[legacyStat] : 0);
+			if (!set.sps) {
+				if (sps === 4) sps = 1;
+				else sps = Math.ceil(sps / 8);
+			}
+			evs[stat] = sps;
+		} else {
+			evs[stat] = getSetStat(set, "evs", stat, legacyStat, defaultEvs);
+		}
+	}
+	var moveNames = getSetMoveNames(set, isRandoms);
+	var pokemonMoves = [];
+	for (var i = 0; i < 4; i++) {
+		var moveName = moveNames[i];
+		pokemonMoves.push(new calc.Move(gen, moves[moveName] ? moveName : "(No Move)", {
+			ability: ability,
+			item: item,
+		}));
+	}
+	if (isRandoms) {
+		pokemonMoves = pokemonMoves.filter(function (move) {
+			return move.category !== "Status";
+		});
+	}
+	return new calc.Pokemon(gen, pokemonName, {
+		level: set.level,
+		ability: ability,
+		abilityOn: true,
+		item: item && typeof item !== "undefined" && (item === "Eviolite" || item === "White Herb" || item.indexOf("ite") < 0) ? item : "",
+		gender: set.gender,
+		nature: set.nature,
+		ivs: ivs,
+		evs: evs,
+		moves: pokemonMoves,
+	});
+}
+
 function createPokemon(pokeInfo) {
 	if (typeof pokeInfo === "string") { // in this case, pokeInfo is the id of an individual setOptions value whose moveset's tier matches the selected tier(s)
 		var name = pokeInfo.substring(0, pokeInfo.indexOf(" ("));
@@ -1454,63 +1611,11 @@ function createPokemon(pokeInfo) {
 		}
 		if (!set) return new calc.Pokemon(gen, name || '(No Pokemon)');
 
-		var ivs = {};
-		var evs = {};
-		for (var i = 0; i < LEGACY_STATS[gen].length; i++) {
-			var legacyStat = LEGACY_STATS[gen][i];
-			var stat = legacyStatToStat(legacyStat);
-
-			ivs[stat] = (gen >= 3 && set.ivs && typeof set.ivs[legacyStat] !== "undefined") ? set.ivs[legacyStat] : 31;
-			var sps = set.sps;
-			if (isChampions) {
-				var sps = 0;
-				if (set.sps) {
-					sps = set.sps[legacyStat] || 0;
-				} else {
-					sps = set.evs && typeof set.evs[legacyStat] !== "undefined" ? set.evs[legacyStat] : 0;
-					if (sps === 4) sps = 1;
-					else sps = Math.ceil(sps / 8);
-				}
-				evs[stat] = sps;
-			} else {
-				evs[stat] = (set.evs && typeof set.evs[legacyStat] !== "undefined") ? set.evs[legacyStat] : 0;
-			}
-		}
-		var moveNames = set.moves;
-		if (isRandoms && (gen !== 8 && gen !== 1)) {
-			moveNames = [];
-			for (var role in set.roles) {
-				for (var q = 0; q < set.roles[role].moves.length; q++) {
-					var moveName = set.roles[role].moves[q];
-					if (moveNames.indexOf(moveName) === -1) moveNames.push(moveName);
-				}
-			}
-		}
-
-		var pokemonMoves = [];
-		for (var i = 0; i < 4; i++) {
-			var moveName = moveNames[i];
-			pokemonMoves.push(new calc.Move(gen, moves[moveName] ? moveName : "(No Move)", {ability: ability, item: item}));
-		}
-
-		if (isRandoms) {
-			pokemonMoves = pokemonMoves.filter(function (move) {
-				return move.category !== "Status";
-			});
-		}
-
-		return new calc.Pokemon(gen, name, {
-			level: set.level,
-			ability: set.ability,
-			abilityOn: true,
-			item: set.item && typeof set.item !== "undefined" && (set.item === "Eviolite" || set.item === "White Herb" || set.item.indexOf("ite") < 0) ? set.item : "",
-			gender: set.gender,
-			nature: set.nature,
-			ivs: ivs,
-			evs: evs,
-			moves: pokemonMoves
-		});
+		return createPokemonFromSet(name, set, isRandoms, isChampions);
 	} else {
+		// calcHP() can change the Relumi forme, so refresh HP before reading the
+		// set name and base stats below.
+		calcHP(pokeInfo);
 		var setName = pokeInfo.find("input.set-selector").val();
 		var name;
 		if (setName.indexOf("(") === -1) {
@@ -1555,7 +1660,6 @@ function createPokemon(pokeInfo) {
 			overrideMove: overrideMove,
 		};
 		pokeInfo.isDynamaxed = isDynamaxed;
-		calcHP(pokeInfo);
 		var curHP = ~~pokeInfo.find(".current-hp").val();
 		// FIXME the Pokemon constructor expects non-dynamaxed HP
 		if (pokeInfo.isDynamaxed) curHP = Math.floor(curHP / 2);
@@ -1733,6 +1837,7 @@ function createField() {
 		isMagicRoom: isMagicRoom,
 		isWonderRoom: isWonderRoom,
 		isGravity: isGravity,
+		isRelumi: RELUMI_MODE,
 		attackerSide: createSide(0),
 		defenderSide: createSide(1)
 	});
@@ -1755,6 +1860,9 @@ function calcHP(poke) {
 	calcPercentHP(poke, total, newCurrentHP);
 
 	$currentHP.attr('data-set', true);
+	// HP boundaries can change Zen Mode/Shields Down; keep this the single
+	// forme refresh for stat/HP recalculation paths.
+	applyRelumiForme(poke);
 }
 
 function totalEVs(poke) {

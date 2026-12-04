@@ -9,6 +9,27 @@ export function toID(text: any): ID {
   return lcase.replace(/[^a-z0-9]+/g, '') as ID;
 }
 
+// The Relumi UI swaps a generation's data array at runtime. Rebuild that
+// generation's lookup map when the array identity changes so `get` sees it.
+export function createGenerationMap<Data, Entry>(
+  data: Data[],
+  build: (gen: number, data: Data) => {[id: string]: Entry}
+): (gen: number) => {[id: string]: Entry} {
+  const maps: Array<{[id: string]: Entry}> = [];
+  const seen: Data[] = [];
+  for (let i = 0; i < data.length; i++) {
+    seen[i] = data[i];
+    maps[i] = build(i, data[i]);
+  }
+  return (gen: number) => {
+    if (seen[gen] !== data[gen]) {
+      seen[gen] = data[gen];
+      maps[gen] = build(gen, data[gen]);
+    }
+    return maps[gen];
+  };
+}
+
 export function error(err: boolean, msg: string) {
   if (err) {
     throw new Error(msg);

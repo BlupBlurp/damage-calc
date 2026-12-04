@@ -387,6 +387,12 @@ export function calculateSMSSSV(
 
   move.type = type;
 
+  // Relumi's Gale Wings grants +1 priority to all Flying-type moves, not just at full HP.
+  if (field.isRelumi && attacker.hasAbility('Gale Wings') && move.hasType('Flying')) {
+    move.priority += 1;
+    desc.attackerAbility = attacker.ability;
+  }
+
   const isGhostRevealed =
     attacker.hasAbility('Scrappy') || attacker.hasAbility('Mind\'s Eye') ||
       field.defenderSide.isForesight;
@@ -615,7 +621,7 @@ export function calculateSMSSSV(
 
   // FIXME: this is incorrect, should be move.flags.heal, not move.drain
   if ((attacker.hasAbility('Triage') && move.drain) ||
-      (attacker.hasAbility('Gale Wings') &&
+      (!field.isRelumi && attacker.hasAbility('Gale Wings') &&
        move.hasType('Flying') &&
        attacker.curHP() === attacker.maxHP())) {
     move.priority = 1;
@@ -1168,18 +1174,20 @@ export function calculateBPModsSMSSSV(
 
   // Abilities
 
+  const isToxicBoost = attacker.hasAbility('Toxic Boost') &&
+    attacker.hasStatus('psn', 'tox') && move.category === 'Physical';
   // Use BasePower after moves with custom BP to determine if Technician should boost
   if ((attacker.hasAbility('Technician') && basePower <= 60) ||
     (attacker.hasAbility('Flare Boost') &&
       attacker.hasStatus('brn') && move.category === 'Special') ||
-    (attacker.hasAbility('Toxic Boost') &&
-      attacker.hasStatus('psn', 'tox') && move.category === 'Physical') ||
+    isToxicBoost ||
     (attacker.hasAbility('Mega Launcher') && move.flags.pulse) ||
     (attacker.hasAbility('Strong Jaw') && move.flags.bite) ||
     (attacker.hasAbility('Steely Spirit') && move.hasType('Steel')) ||
     (attacker.hasAbility('Sharpness') && move.flags.slicing)
   ) {
-    bpMods.push(6144);
+    // Relumi's Toxic Boost is 2x instead of 1.5x.
+    bpMods.push(field.isRelumi && isToxicBoost ? 8192 : 6144);
     desc.attackerAbility = attacker.ability;
   }
 
@@ -1251,10 +1259,12 @@ export function calculateBPModsSMSSSV(
     bpMods.push(4915);
   }
 
+  const isIronFist = attacker.hasAbility('Iron Fist') && move.flags.punch;
   if ((attacker.hasAbility('Reckless') && (move.recoil || move.hasCrashDamage)) ||
-      (attacker.hasAbility('Iron Fist') && move.flags.punch)
+      isIronFist
   ) {
-    bpMods.push(4915);
+    // Relumi's Iron Fist is 1.5x instead of 1.2x.
+    bpMods.push(field.isRelumi && isIronFist ? 6144 : 4915);
     desc.attackerAbility = attacker.ability;
   }
 

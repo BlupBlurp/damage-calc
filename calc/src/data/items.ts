@@ -1,5 +1,5 @@
 import type * as I from './interface';
-import {toID} from '../util';
+import {createGenerationMap, toID} from '../util';
 
 const RBY: string[] = [];
 
@@ -809,11 +809,11 @@ export class Items implements I.Items {
   }
 
   get(id: I.ID) {
-    return ITEMS_BY_ID[this.gen][id];
+    return getItemsMap(this.gen)[id];
   }
 
   *[Symbol.iterator]() {
-    for (const id in ITEMS_BY_ID[this.gen]) {
+    for (const id in getItemsMap(this.gen)) {
       yield this.get(id as I.ID)!;
     }
   }
@@ -843,15 +843,19 @@ class Item implements I.Item {
   }
 }
 
-const ITEMS_BY_ID: Array<{[id: string]: Item}> = [];
+// In the classic browser build `calc/items.js` later overwrites the global `Item`; keep the
+// data-layer constructor so a runtime data swap can still build the lookup table.
+const DataItem = Item;
 
-let gen = 0;
-for (const items of ITEMS) {
+const itemsMap = createGenerationMap(ITEMS, (gen, items) => {
   const map: {[id: string]: Item} = {};
   for (const item of items) {
-    const i = new Item(item, gen);
+    const i = new DataItem(item, gen);
     map[i.id] = i;
   }
-  ITEMS_BY_ID.push(map);
-  gen++;
+  return map;
+});
+
+function getItemsMap(gen: I.GenerationNum) {
+  return itemsMap(gen);
 }

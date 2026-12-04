@@ -610,7 +610,10 @@ export function getStabMod(pokemon: Pokemon, move: Move, desc: RawDesc) {
   let stabMod = 4096;
   if (pokemon.hasOriginalType(move.type)) {
     stabMod += 2048;
-  } else if (pokemon.hasAbility('Protean', 'Libero') && !pokemon.teraType) {
+  } else if (pokemon.hasAbility('Protean', 'Libero') && !pokemon.teraType &&
+    // The calc has no called-move, Snatch, or bounce context; future moves are
+    // the server's Protean/Libero exclusion that is visible on the move itself.
+    !move.named('Future Sight', 'Doom Desire')) {
     stabMod += 2048;
     desc.attackerAbility = pokemon.ability;
   }

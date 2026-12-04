@@ -1,5 +1,5 @@
 import type * as I from './interface';
-import {type DeepPartial, toID, extend, assignWithout} from '../util';
+import {type DeepPartial, createGenerationMap, toID, extend, assignWithout} from '../util';
 
 export interface SpeciesData {
   readonly types: [I.TypeName] | [I.TypeName, I.TypeName];
@@ -10865,11 +10865,11 @@ export class Species implements I.Species {
   }
 
   get(id: I.ID) {
-    return SPECIES_BY_ID[this.gen][id];
+    return getSpeciesMap(this.gen)[id];
   }
 
   *[Symbol.iterator]() {
-    for (const id in SPECIES_BY_ID[this.gen]) {
+    for (const id in getSpeciesMap(this.gen)) {
       yield this.get(id as I.ID)!;
     }
   }
@@ -10891,7 +10891,7 @@ class Specie implements I.Specie {
 
   private static readonly EXCLUDE = new Set(['bs']);
 
-  constructor(name: string, data: SpeciesData) {
+  constructor(name: string, data: SpeciesData, gen: number) {
     this.kind = 'Species';
     this.id = toID(name);
     this.name = name as I.SpeciesName;
@@ -10907,16 +10907,16 @@ class Specie implements I.Specie {
     assignWithout(this, data, Specie.EXCLUDE);
   }
 }
-const SPECIES_BY_ID: Array<{[id: string]: Specie}> = [];
-
-let gen = 0;
-for (const species of SPECIES) {
+const speciesMap = createGenerationMap(SPECIES, (gen, species) => {
   const map: {[id: string]: Specie} = {};
   for (const specie in species) {
     if (gen >= 2 && species[specie].bs.sl) delete species[specie].bs.sl;
-    const m = new Specie(specie, species[specie]);
+    const m = new Specie(specie, species[specie], gen);
     map[m.id] = m;
   }
-  SPECIES_BY_ID.push(map);
-  gen++;
+  return map;
+});
+
+function getSpeciesMap(gen: I.GenerationNum) {
+  return speciesMap(gen);
 }
